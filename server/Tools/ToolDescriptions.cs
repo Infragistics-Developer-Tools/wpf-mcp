@@ -9,13 +9,13 @@ public static class ToolDescriptions
 
         Call this FIRST when the user names (or is looking for) a Xam* control — before writing any XAML, selecting NuGet packages, or searching documentation. Namespace URIs must be exact; wrong values cause immediate compile errors.
 
-        Returns one entry per component: name, xmlns URI, prefix, NuGet package, and description. The exact `component` name returned is the key that chains into every other tool — reuse it verbatim:
+        Returns one entry per control: name, xmlns URI, prefix, NuGet package, and description. When that would pass ~25K characters (no filter, or a broad one), each control gets one line instead — name, markers and the first sentence of its description — and filtering by its name returns the full entry. Helper classes (command sources, base classes, automation peers, parts such as gauge ranges) are not controls: they are named in one line at the end, and get_wpf_api_reference opens each; one gets a full entry when the filter is its exact name or matches no control. Retired controls say which control Infragistics recommends instead. The exact `component` name returned is the key that chains into every other tool — reuse it verbatim:
           • get_wpf_api_reference(component) — full member list
           • search_wpf_docs(query, control: component) — how-to topics scoped to this control
           • get_wpf_project_scaffold(components: [component, ...]) — project setup
           • setup_wpf_theme(component) — named themes and style/resource files for this control
 
-        Entries that ship named themes (legacy embedded-BAML `Theme="..."` styles or newer ThemeManager themes) are flagged inline with "🎨 Ships with named themes" and the exact `setup_wpf_theme(component: "...")` call to make — check that marker before assuming a control needs hand-written Style/ControlTemplate overrides for dark mode, brand colors, or any other visual change.
+        Entries that ship named themes (legacy embedded-BAML `Theme="..."` styles or newer ThemeManager themes) are flagged inline with "🎨 Ships with named themes" and the exact `setup_wpf_theme(component: "...")` call to make (a one-line entry shows just 🎨) — check that marker before assuming a control needs hand-written Style/ControlTemplate overrides for dark mode, brand colors, or any other visual change.
 
         ⚠️ The API reference alone often isn't enough to write correct XAML or give correct advice — required child-element nesting is only one example. Documentation also covers data binding, editing/validation, filtering/sorting/grouping/summaries, exporting, performance, and known issues/breaking changes. Before writing non-trivial XAML or advising on configuration for a control, call search_wpf_docs(query, control: component) for a relevant topic, then get_wpf_doc on the result — except for styling/theming specifically, where setup_wpf_theme (see marker above) is the authoritative source, not search_wpf_docs. Skipping this is a common cause of structural errors, incorrect property usage, and outdated advice.
         """;

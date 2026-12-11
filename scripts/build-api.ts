@@ -4,7 +4,7 @@
  *
  * Generates src/data/api/{TypeName}.json  (one file per public Infragistics type short name),
  * src/data/api/alternates/{Full.Name}.json (the other types of a shared short name),
- * and regenerates src/data/namespaces.json (Xam* controls only, used by list_wpf_components)
+ * and regenerates src/data/namespaces.json (Xam* types, helpers and retired controls flagged, used by list_wpf_components)
  *
  * Prerequisites: nuget/packages/ must be populated first.
  *   npm run docs:restore   ← dotnet restore, fills nuget/packages/
@@ -46,6 +46,15 @@ const RETIRED_ASSEMBLIES = new Set([
   'Infragistics.WPF.Controls.Editors.XamMaskedInput',      // XamMaskedInput, XamNumericInput, XamCurrencyInput
   'Infragistics.WPF.Controls.Editors.XamDateTimeInput',
 ]);
+
+// What list_wpf_components says about each retired control, with the replacement its banner names.
+const RETIRED_CONTROLS: Record<string, string> = {
+  XamGrid:          'retired; Infragistics recommends XamDataGrid',
+  XamMaskedInput:   'planned for retirement; Infragistics recommends XamMaskedEditor',
+  XamNumericInput:  'planned for retirement; Infragistics recommends XamNumericEditor',
+  XamCurrencyInput: 'planned for retirement; Infragistics recommends XamCurrencyEditor',
+  XamDateTimeInput: 'planned for retirement; Infragistics recommends XamDateTimeEditor',
+};
 
 function shouldExclude(typeName: string): boolean {
   return (
@@ -319,6 +328,10 @@ export interface RegistryEntry {
   description: string;
   /** Other types of this name, opened by full name (not the same class under another package). */
   alternates?: AlternateType[];
+  /** Not a control a XAML page places (a command source, base class, automation peer…): list_wpf_components names it only. */
+  isHelper?: boolean;
+  /** A retired control: its status and replacement (RETIRED_CONTROLS). */
+  retired?: string;
 }
 
 interface TypeInfoEntry {
@@ -380,6 +393,7 @@ function loadTypeInfo(): Record<string, TypeInfoEntry | string> {
 function loadExtractorMaps(): {
   xaml: Record<string, XamlTypeInfo>; baseTypes: Record<string, string>; nonPublic: Set<string>; nonPublicMembers: Set<string>;
   members: Record<string, MemberMeta>; nonPublicMethods: Set<string>; memberTypes: Set<string>; enums: Record<string, EnumInfo>;
+  elements: Set<string>; elementsUnresolved: Set<string>;
 } {
   const parsed = JSON.parse(readFileSync(join(ROOT, 'nuget', 'type-info.json'), 'utf-8'));
   const xaml = parsed.__xaml as Record<string, XamlTypeInfo> | undefined;
@@ -390,13 +404,15 @@ function loadExtractorMaps(): {
   const nonPublicMethods = parsed.__nonPublicMethods as string[] | undefined;
   const memberTypes = parsed.__memberTypes as string[] | undefined;
   const enums = parsed.__enums as Record<string, EnumInfo> | undefined;
+  const elements = parsed.__elements as string[] | undefined;
+  const elementsUnresolved = parsed.__elementsUnresolved as string[] | undefined;
   assertBuildStep(!!xaml && Object.keys(xaml).length > 0 && !!baseTypes && Object.keys(baseTypes).length > 0 &&
     !!nonPublic?.length && !!nonPublicMembers?.length && !!members && Object.keys(members).length > 0 &&
-    !!nonPublicMethods?.length && !!memberTypes?.length && !!enums && Object.keys(enums).length > 0,
+    !!nonPublicMethods?.length && !!memberTypes?.length && !!enums && Object.keys(enums).length > 0 && !!elements?.length && !!elementsUnresolved,
     `nuget/type-info.json has no "__xaml" / "__baseTypes" / "__nonPublicTypes" / "__nonPublicMembers" / "__members" / ` +
-    `"__nonPublicMethods" / "__memberTypes" / "__enums" section — it was written by an older type extractor, so every type ` +
+    `"__nonPublicMethods" / "__memberTypes" / "__enums" / "__elements" / "__elementsUnresolved" section — it was written by an older type extractor, so every type ` +
     `would get a guessed xmlns, no inherited members, internal classes and members would be indexed as usable, methods ` +
-    `would have no signatures and enums no values. Run: npm run generate:types`
+    `would have no signatures, enums no values and list_wpf_components would show no controls. Run: npm run generate:types`
   );
   // Pages hold the numbers as JSON numbers, which the C# server reads as long: fail rather than round one.
   const unsafe = Object.entries(enums!).flatMap(([k, e]) => e.values.filter(v => !Number.isSafeInteger(v.value)).map(v => `${k}.${v.name}`));
@@ -407,6 +423,7 @@ function loadExtractorMaps(): {
   return {
     xaml: xaml!, baseTypes: baseTypes!, nonPublic: new Set(nonPublic), nonPublicMembers: new Set(nonPublicMembers),
     members: members!, nonPublicMethods: new Set(nonPublicMethods), memberTypes: new Set(memberTypes), enums: enums!,
+    elements: new Set(elements), elementsUnresolved: new Set(elementsUnresolved),
   };
 }
 
@@ -512,7 +529,7 @@ async function generate() {
   mkdirSync(API_OUT_DIR, { recursive: true });
 
   const typeInfo = loadTypeInfo();
-  const { xaml: xamlTypes, baseTypes, nonPublic, nonPublicMembers, members: memberMeta, nonPublicMethods, memberTypes, enums } = loadExtractorMaps();
+  const { xaml: xamlTypes, baseTypes, nonPublic, nonPublicMembers, members: memberMeta, nonPublicMethods, memberTypes, enums, elements, elementsUnresolved } = loadExtractorMaps();
   let skippedNonPublic = 0, skippedNonPublicMembers = 0, skippedObsolete = 0, skippedHidden = 0;
   let hiddenValues = 0;
   const hiddenTypes: string[] = [];
@@ -902,7 +919,22 @@ async function generate() {
       assembly:        e.assembly,
       description:     e.summary,
       ...(e.alternates?.some(a => a.lookup) ? { alternates: e.alternates.filter(a => a.lookup) } : {}),
+      ...(elements.has(`${e.assembly}|${fullName(e)}`) ? {} : { isHelper: true }),
+      ...(RETIRED_ASSEMBLIES.has(e.assembly) && RETIRED_CONTROLS[e.component] ? { retired: RETIRED_CONTROLS[e.component] } : {}),
     }));
+  const controls = registry.filter(r => !r.isHelper);
+  assertBuildStep(controls.length > 0,
+    `None of the ${registry.length} Xam* types is in nuget/type-info.json "__elements": its keys no longer match ` +
+    `"Assembly|Namespace.Type", so list_wpf_components would show every control as a helper.`
+  );
+  const unresolved = [...entries.values()].filter(e => e.component.startsWith('Xam') && elementsUnresolved.has(`${e.assembly}|${fullName(e)}`)).map(e => e.component);
+  assertBuildStep(unresolved.length === 0,
+    `The type extractor couldn't load the base of: ${unresolved.join(', ')}. list_wpf_components would show each as a helper class, control or not.`
+  );
+  const unmarked = controls.filter(r => RETIRED_ASSEMBLIES.has(r.assembly) && !r.retired).map(r => r.component);
+  assertBuildStep(unmarked.length === 0,
+    `Control(s) of a retired assembly without a RETIRED_CONTROLS entry: ${unmarked.join(', ')}. Add the replacement their docs banner names.`
+  );
 
   assertBuildStep(
     new Set([...entries.keys()].map(k => k.toLowerCase())).size === entries.size,
@@ -947,7 +979,7 @@ async function generate() {
   console.log(`Done.`);
   console.log(`  API files:    ${entries.size} → src/data/api/, ${alternatePages.size} → src/data/api/alternates/`);
   console.log(`  Enriched:     ${enriched} types with inherited Infragistics properties`);
-  console.log(`  Registry:     ${registry.length} Xam* controls → src/data/namespaces.json`);
+  console.log(`  Registry:     ${registry.length} Xam* types (${controls.length} controls, ${registry.length - controls.length} helpers) → src/data/namespaces.json`);
   console.log(`  Search index: ${searchIndex.length} types → src/data/search-index.json`);
 }
 

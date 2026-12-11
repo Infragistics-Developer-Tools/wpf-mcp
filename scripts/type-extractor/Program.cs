@@ -25,6 +25,8 @@
  *                                 (every public enum, nested ones too, its values in declaration order)
  *   "__themeMappings"           : { "<Theme>" : { "Namespace.Type" : "<Theme>.xamDataPresenter.xaml" } }
  *                                 (the controls each ThemeManager theme styles and the file in its Themes/ folder for each)
+ *   "__elements"                : [ "Assembly|Namespace.Type", … ]   (concrete, non-generic FrameworkElements: what a XAML page places)
+ *   "__elementsUnresolved"      : [ "Assembly|Namespace.Type", … ]   (types whose base couldn't be loaded to tell)
  */
 
 using System;
@@ -146,6 +148,8 @@ var members = new SortedDictionary<string, Dictionary<string, object>>(StringCom
 var nonPublicMethods = new SortedSet<string>(StringComparer.Ordinal);
 var memberTypes = new SortedSet<string>(StringComparer.Ordinal);
 var enums = new SortedDictionary<string, Dictionary<string, object>>(StringComparer.Ordinal);
+var elements = new SortedSet<string>(StringComparer.Ordinal);
+var elementsUnresolved = new SortedSet<string>(StringComparer.Ordinal);
 
 foreach (var asm in loaded) {
     foreach (var t in SafeGetTypes(asm)) {
@@ -262,6 +266,10 @@ foreach (var asm in loaded) {
 
         if (!topLevel) continue;
 
+        try {
+            if (!t.IsAbstract && !t.IsGenericTypeDefinition && typeof(System.Windows.FrameworkElement).IsAssignableFrom(t)) elements.Add(typeKey);
+        } catch { elementsUnresolved.Add(typeKey); }
+
         // ── Base type (only emit when the base is also an Infragistics type) ──
         // A generic base such as DataPresenterResourceSet<Locator> has a FullName with type arguments;
         // its definition is the known type, and Name ("DataPresenterResourceSet`1") matches build-api's key.
@@ -317,6 +325,9 @@ output["__members"] = members;
 output["__nonPublicMethods"] = nonPublicMethods;
 output["__memberTypes"] = memberTypes;
 output["__enums"] = enums;
+output["__elements"] = elements;
+output["__elementsUnresolved"] = elementsUnresolved;
+Console.Error.WriteLine($"[TypeExtractor] phase 2: {elements.Count} concrete FrameworkElements, {elementsUnresolved.Count} unresolved");
 Console.Error.WriteLine($"[TypeExtractor] phase 2: {output.Count} entries, {baseTypes.Count} base types, {nonPublicMembers.Count} non-public members");
 Console.Error.WriteLine($"[TypeExtractor] phase 2: {members.Count(m => m.Value.ContainsKey("sig"))} signatures, " +
     $"{members.Count(m => m.Value.ContainsKey("overrides"))} overrides of a generic base's method, " +

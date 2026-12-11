@@ -10,7 +10,7 @@ All tools are read-only (`readOnlyHint: true`, `openWorldHint: false`) — none 
 
 | Tool | Description |
 |---|---|
-| `list_wpf_components` | List all 183 Xam* controls with canonical XAML namespace URIs, NuGet packages, and descriptions. Always call this first before writing XAML. |
+| `list_wpf_components` | List all Xam* controls with canonical XAML namespace URIs, NuGet packages, and descriptions. Always call this first before writing XAML. |
 | `get_wpf_project_scaffold` | Generate ready-to-run `dotnet new` + `dotnet add package` + `dotnet restore` commands and xmlns declarations for a new WPF project. Pass component names resolved via `list_wpf_components`. |
 | `search_wpf_api` | Search across all 5,100+ public types by keyword — matches type names, summaries, and member names. Use when you don't know the exact type name. |
 | `get_wpf_api_reference` | Full API reference for any type: properties with types and enum values, constructors and methods with the C# signature of every overload, events, and inherited members grouped by base class. Obsolete members are left out; looking one up returns its replacement. Large types are compacted to stay under ~25K characters (events and methods first, then inherited members, are listed by name only); the optional `member` filter (case-insensitive name substring, e.g. `"YAxis"`) returns full details, including parameter descriptions, for just the members you need. |
