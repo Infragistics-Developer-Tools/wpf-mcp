@@ -18,7 +18,7 @@ public sealed partial class ComponentTools(DataStore store, ToolLog log)
     public CallToolResult ListComponents(
         [Description("""
             Optional keyword to filter by component name, description, or NuGet package.
-                  Case-insensitive. Examples: "grid", "chart", "dock", "editor". Omit to return all.
+                  Case-insensitive. Examples: "grid", "chart", "dock", "editor". Omit to list every control.
             """)]
         [MaxLength(128)]
         string? filter = null)
@@ -64,35 +64,72 @@ public sealed partial class ComponentTools(DataStore store, ToolLog log)
 
         if (matches.Length == 0)
         {
-            var msg = $"No components found matching \"{filter}\". Call list_wpf_components without a filter to see all {components.Length} available components.";
+            var msg = $"No Infragistics WPF controls match \"{filter}\". This tool lists Xam* controls only: for other types and libraries " +
+                $"(undo, drag and drop, Excel, Word…) call search_wpf_api(query: \"{filter}\"). To browse every control, call list_wpf_components without a filter.";
             log.Write("list_wpf_components", input, msg, timer);
             return ToolResult.Error(msg);
         }
 
-        var lines = matches.Select(c =>
+        // Helpers are named only, unless asked for by name or nothing else matches (a name from a docs sample, such as XamGridPagingCommandSource).
+        var controls = matches.Any(c => c.IsHelper != true)
+            ? matches.Where(c => c.IsHelper != true || c.Component.Equals(filter, StringComparison.OrdinalIgnoreCase)).ToArray()
+            : matches;
+        var helpers = matches.Except(controls).Select(c => Code(c.Component)).ToArray();
+        var themed = controls.Where(c => ThemeLookup.IsThemeable(c.Component, store.ThemeIndex)).Select(c => c.Component).ToHashSet();
+
+        string Entry(ComponentEntry c)
         {
-            var line = new List<string>
-            {
-                $"### {c.Component}",
+            var line = new List<string> { $"### {c.Component}" };
+            if (c.Retired is { } retired) line.Add($"- ⚠️ This control is {retired}.");
+            line.AddRange(
+            [
                 $"- **xmlns:** `xmlns:{c.DefaultPrefix}=\"{c.XamlNamespace}\"`",
                 $"- **NuGet:** `{c.NugetPackage}`",
                 $"- **Assembly:** `{c.Assembly}`",
                 $"- {c.Description}",
-            };
+            ]);
             // Another control of this name (the legacy Infragistics.Windows.Editors.XamComboEditor), which only its full name opens.
             line.AddRange((c.Alternates ?? []).Select(a =>
                 $"- ⚠️ Not the only {c.Component}: `{a.FullName}` is another (NuGet `{a.NugetPackage}`, `xmlns:{a.DefaultPrefix}=\"{a.XamlNamespace}\"`; " +
                 $"get_wpf_api_reference(\"{a.Lookup}\")). The name alone means the one above in get_wpf_api_reference and get_wpf_project_scaffold."));
-            if (ThemeLookup.IsThemeable(c.Component, store.ThemeIndex))
+            if (themed.Contains(c.Component))
                 line.Add($"- 🎨 Ships with named themes — call `setup_wpf_theme(component: \"{c.Component}\")` before writing style/theme overrides.");
             return string.Join('\n', line);
-        });
+        }
 
-        var header = $"## Infragistics WPF Components ({matches.Length}{(string.IsNullOrEmpty(filter) ? " total" : $" matching \"{filter}\"")})";
-        var text = string.Join("\n\n", new[] { header, "" }.Concat(lines));
+        string Line(ComponentEntry c) =>
+            $"- **{c.Component}**{(themed.Contains(c.Component) ? " 🎨" : "")}{(c.Retired is { } retired ? $" ⚠️ {retired}" : "")}" +
+            $"{(c.Alternates is { Length: > 0 } ? " ⚠️ another type has this name" : "")} — {FirstSentence(c.Description)}";
+
+        var scope = string.IsNullOrEmpty(filter) ? "" : $" matching \"{filter}\"";
+        var header = $"## Infragistics WPF Components ({controls.Length}{(scope.Length == 0 ? " total" : scope)})";
+        string[] helperLine = helpers.Length == 0 ? [] :
+            [$"_Helper classes{scope}, not controls (command sources, base classes, automation peers, parts such as gauge ranges…); get_wpf_api_reference opens each: {string.Join(", ", helpers)}._"];
+        string Render(IEnumerable<string> body) => string.Join("\n\n", new[] { header, "" }.Concat(body).Concat(helperLine));
+        var text = Render(controls.Select(Entry));
+
+        // Clients like Claude Code save a larger response to a file instead of showing it (see MaxApiReferenceChars).
+        if (text.Length > MaxApiReferenceChars)
+            text = Render(
+            [
+                $"_ℹ️ Compacted: the full list would be {text.Length} characters, so each control gets one line. For its xmlns, NuGet package and assembly, " +
+                $"call list_wpf_components(filter: \"<control name or keyword>\"). 🎨 = ships with named themes (setup_wpf_theme)._",
+                string.Join('\n', controls.Select(Line)),
+            ]);
 
         log.Write("list_wpf_components", input, text, timer);
         return ToolResult.Text(text);
+    }
+
+    private static string FirstSentence(string text)
+    {
+        var end = -1;
+        do end = text.IndexOf(". ", end + 1, StringComparison.Ordinal);
+        while (end > 0 && (text.AsSpan(0, end).EndsWith("e.g") || text.AsSpan(0, end).EndsWith("i.e")));
+        var sentence = end > 0 ? text[..(end + 1)] : text;
+        if (sentence.Length <= 110) return sentence;
+        var cut = sentence.LastIndexOf(' ', 107);
+        return sentence[..(cut > 0 ? cut : 107)] + "…";
     }
 
     // ── get_wpf_api_reference ────────────────────────────────────────────────

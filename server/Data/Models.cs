@@ -13,7 +13,9 @@ public sealed record ComponentEntry(
     string NugetPackage,
     string Assembly,
     string Description,
-    AlternateType[]? Alternates = null);   // other types of this name (the legacy XamComboEditor), opened by full name
+    AlternateType[]? Alternates = null,    // other types of this name (the legacy XamComboEditor), opened by full name
+    bool? IsHelper = null,                 // not a control a XAML page places: a command source, base class, automation peer…
+    string? Retired = null);               // "retired; Infragistics recommends XamDataGrid"
 
 public sealed record ApiMemberEntry(
     string Name,

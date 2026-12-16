@@ -104,6 +104,35 @@ async function main(): Promise<void> {
     r = await call('list_wpf_components', { filter: 'Sparkline' });
     text = textOf(r);
     check('types hidden from IntelliSense are not listed as controls', !r.isError && text.includes('XamSparkline') && !text.includes('XamSparklineView'), text.slice(0, 300));
+    if (IS_DOTNET) {
+      // C# only: the TS server has no size guard, helper line or retired note.
+      r = await call('list_wpf_components', {});
+      text = textOf(r);
+      check('the unfiltered list is one line per control, under 25K chars', !r.isError && text.length <= 25_000 && text.includes('_ℹ️ Compacted:') &&
+        text.includes('\n- **XamDataGrid** 🎨 — ') && !text.includes('### '), `${text.length} chars`);
+      check('helper classes are named, not listed as controls', !r.isError && !text.includes('- **XamGridCommandSource**') &&
+        text.includes(', `XamGridCommandSource`, ') && text.includes('`` XamSliderThumb`1 ``'), text.slice(-600));
+      check('retired controls name their replacement', !r.isError && text.includes('- **XamGrid** 🎨 ⚠️ retired; Infragistics recommends XamDataGrid — ') &&
+        text.includes(' ⚠️ planned for retirement; Infragistics recommends XamMaskedEditor — '), text.slice(0, 300));
+      const controlLines = text.match(/^- \*\*Xam/gm)?.length ?? 0;
+      check('the header counts the controls, not the helpers', !r.isError && controlLines > 0 && text.includes(`(${controlLines} total)`), text.slice(0, 80));
+      check('a one-line entry marks a shared name and is not cut at "e.g."', !r.isError && text.includes('- **XamComboEditor** 🎨 ⚠️ another type has this name — ') &&
+        !/e\.g\.$/m.test(text), text.match(/^.*e\.g\..*$/m)?.[0] ?? '');
+      r = await call('list_wpf_components', { filter: 'xam' });
+      check('a broad filter is compacted too', !r.isError && textOf(r).length <= 25_000 && textOf(r).includes('_ℹ️ Compacted:'), `${textOf(r).length} chars`);
+      r = await call('list_wpf_components', { filter: 'grid' });
+      text = textOf(r);
+      check('filter "grid": full entries for controls, a line for the helpers', !r.isError && text.includes('### XamDataGrid\n- **xmlns:**') &&
+        !text.includes('### XamGridCommandSource') && text.includes('_Helper classes matching "grid", not controls') &&
+        text.includes('### XamGrid\n- ⚠️ This control is retired; Infragistics recommends XamDataGrid.\n'), text.slice(0, 600));
+      r = await call('list_wpf_components', { filter: 'XamGridPagingCommandSource' });
+      check('a filter only helpers match lists them in full', !r.isError && textOf(r).includes('### XamGridPagingCommandSource\n- **xmlns:** `xmlns:ig='), textOf(r).slice(0, 300));
+      r = await call('list_wpf_components', { filter: 'xamdatatreenode' });
+      check('a helper asked for by name is listed in full beside the controls', !r.isError && textOf(r).includes('### XamDataTreeNode\n- **xmlns:**') &&
+        textOf(r).includes('### XamDataTreeNodeControl\n'), textOf(r).slice(0, 300));
+      r = await call('list_wpf_components', { filter: 'undo' });
+      check('no match points to search_wpf_api', r.isError === true && textOf(r).includes('call search_wpf_api(query: "undo")'), textOf(r));
+    }
 
     console.log('get_wpf_api_reference');
     r = await call('get_wpf_api_reference', { component: 'XamDataGrid', kind: 'all' });
